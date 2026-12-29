@@ -1,21 +1,56 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, Music2, Shuffle } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronDown,
+  Lightbulb,
+  Mic,
+  MicOff,
+  Music2,
+  Shuffle,
+  X,
+} from 'lucide-react';
+import {
+  askGuitarTutor,
+  loadTutorSettings,
+  saveTutorSettings,
+} from './ai/tutorService';
+import { LiveChordListener, type LiveChordFeedback } from './audio/chordListener';
 import { MetronomeEngine } from './audio/metronomeEngine';
+import { AiTutorDrawer } from './components/AiTutorDrawer';
 import { ChordCard } from './components/ChordCard';
 import { ChordPickerModal } from './components/ChordPickerModal';
 import { CompletionModal } from './components/CompletionModal';
 import { ControlDeck } from './components/ControlDeck';
 import { HeaderBar } from './components/HeaderBar';
+import { LearnView } from './components/LearnView';
+import { ProgressView } from './components/ProgressView';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { TunerView } from './components/TunerView';
 import { FINGER_LEGEND, PATTERN_PRESETS, getChordById } from './data/chords';
+import { getLessonById, getTransitionTip } from './data/curriculum';
 import type {
+  AppTab,
   BeatTickEvent,
+  BeginnerLesson,
   ChordDefinition,
   GoalConfig,
   MetronomeSound,
   PracticeStats,
+  ProgressStore,
+  RecommendedDrill,
+  SelfCheckRating,
   SessionResult,
+  TutorMessage,
+  TutorSettings,
 } from './types';
+import {
+  buildLearnerSnapshot,
+  evaluateLearnerProgress,
+  loadProgressStore,
+  recordSessionInProgress,
+  saveProgressStore,
+  updateSessionSelfRating,
+} from './utils/progressStore';
 
 const STORAGE_KEY_STATS = 'fretswitch_stats_v1';
 const OPEN_SHUFFLE_POOL = ['A', 'C', 'D', 'E', 'G', 'Am', 'Dm', 'Em', 'F-easy'];
@@ -59,10 +94,30 @@ function saveStats(stats: PracticeStats): void {
   }
 }
 
+const WELCOME_TUTOR_MESSAGE: TutorMessage = {
+  id: 'welcome_0',
+  role: 'assistant',
+  timestamp: Date.now(),
+  providerLabel: 'FretSwitch Coach',
+  content:
+    'Welcome! I am your **AI Guitar Tutor**.\nYou do not need any music background — ask me anything (like *"Why do my strings buzz?"* or *"Evaluate my progress"*), and I will read your real practice stats to guide your next step.\nTap **AI Settings** at the top if you want to connect a free OpenRouter or Groq key!',
+};
+
 export function App() {
-  const [patternIds, setPatternIds] = useState<string[]>(['A', 'D']);
-  const [strumsPerBar, setStrumsPerBar] = useState<number>(3);
-  const [bpm, setBpm] = useState<number>(65);
+  const [progress, setProgress] = useState<ProgressStore>(() => loadProgressStore());
+  const [stats, setStats] = useState<PracticeStats>(() => loadStats());
+
+  const [activeTab, setActiveTab] = useState<AppTab>(() => {
+    const initialProgress = loadProgressStore();
+    return initialProgress.history.length === 0 && !initialProgress.dayZeroCompleted
+      ? 'learn'
+      : 'practice';
+  });
+
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [patternIds, setPatternIds] = useState<string[]>(['Em', 'Am']);
+  const [strumsPerBar, setStrumsPerBar] = useState<number>(2);
+  const [bpm, setBpm] = useState<number>(55);
   const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>('woodblock');
   const [metronomeEnabled, setMetronomeEnabled] = useState<boolean>(true);
   const [strumEnabled, setStrumEnabled] = useState<boolean>(true);
@@ -71,9 +126,9 @@ export function App() {
   const [showDiagrams, setShowDiagrams] = useState<boolean>(true);
 
   const [goal, setGoal] = useState<GoalConfig>({
-    mode: 'time',
+    mode: 'reps',
     targetSeconds: 120,
-    targetCycles: 10,
+    targetCycles: 8,
   });
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -90,9 +145,24 @@ export function App() {
   const [presetsOpen, setPresetsOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
   const [sessionResult, setSessionResult] = useState<SessionResult | null>(null);
-  const [stats, setStats] = useState<PracticeStats>(() => loadStats());
+  const [selectedSelfRating, setSelectedSelfRating] = useState<SelfCheckRating | undefined>(
+    undefined
+  );
+
+  // Live Microphone Chord Listener state (Practice tab)
+  const [micListenEnabled, setMicListenEnabled] = useState<boolean>(false);
+  const [micFeedback, setMicFeedback] = useState<LiveChordFeedback | null>(null);
+  const [micNotice, setMicNotice] = useState<string | null>(null);
+
+  // AI Guitar Tutor Drawer state
+  const [tutorOpen, setTutorOpen] = useState<boolean>(false);
+  const [tutorSettings, setTutorSettings] = useState<TutorSettings>(() => loadTutorSettings());
+  const [tutorMessages, setTutorMessages] = useState<TutorMessage[]>([WELCOME_TUTOR_MESSAGE]);
+  const [tutorThinking, setTutorThinking] = useState<boolean>(false);
+  const [tutorWarning, setTutorWarning] = useState<string | null>(null);
 
   const engineRef = useRef<MetronomeEngine | null>(null);
+  const listenerRef = useRef<LiveChordListener | null>(null);
   const presetsWrapRef = useRef<HTMLDivElement | null>(null);
 
   const latestRef = useRef({
@@ -103,6 +173,8 @@ export function App() {
     elapsedSeconds,
     completedBars,
     completedCycles,
+    activeLessonId,
+    micListenEnabled,
   });
 
   useEffect(() => {
@@ -114,8 +186,20 @@ export function App() {
       elapsedSeconds,
       completedBars,
       completedCycles,
+      activeLessonId,
+      micListenEnabled,
     };
-  }, [goal, bpm, patternIds, strumsPerBar, elapsedSeconds, completedBars, completedCycles]);
+  }, [
+    goal,
+    bpm,
+    patternIds,
+    strumsPerBar,
+    elapsedSeconds,
+    completedBars,
+    completedCycles,
+    activeLessonId,
+    micListenEnabled,
+  ]);
 
   const patternChords = useMemo(
     () => patternIds.map((id) => getChordById(id)),
@@ -126,6 +210,21 @@ export function App() {
     () => patternChords.map((chord) => [...chord.frets]),
     [patternChords]
   );
+
+  const evaluation = useMemo(() => evaluateLearnerProgress(progress), [progress]);
+
+  const activeLesson = useMemo(
+    () => getLessonById(activeLessonId ?? undefined),
+    [activeLessonId]
+  );
+
+  const pairCoachTip = useMemo(() => {
+    if (activeLesson) return activeLesson.anchorTip;
+    if (patternIds.length >= 2) {
+      return getTransitionTip(patternIds[0], patternIds[1]);
+    }
+    return null;
+  }, [activeLesson, patternIds]);
 
   const finishGoalSession = useCallback(
     (finalOverride?: {
@@ -144,6 +243,11 @@ export function App() {
         (snap.goal.mode === 'reps'
           ? snap.goal.targetCycles * snap.patternIds.length
           : snap.completedBars);
+
+      const micSummary = snap.micListenEnabled
+        ? listenerRef.current?.getSessionSummary()
+        : undefined;
+      listenerRef.current?.resetSessionStats();
 
       setIsPlaying(false);
       setHasStartedSession(false);
@@ -164,15 +268,30 @@ export function App() {
         return updated;
       });
 
-      setSessionResult({
+      const now = Date.now();
+      const result: SessionResult = {
+        id: `sess_${now}`,
+        timestamp: now,
         goalMode: snap.goal.mode,
         elapsedSeconds: finalElapsed,
         completedCycles: finalCycles,
         completedSwitches: finalSwitches,
         bpm: snap.bpm,
+        chordIds: [...snap.patternIds],
         chordSymbols: snap.patternIds.map((id) => getChordById(id).symbol),
         strumsPerBar: snap.strumsPerBar,
+        lessonId: snap.activeLessonId ?? undefined,
+        micSummary,
+      };
+
+      setProgress((prev) => {
+        const next = recordSessionInProgress(prev, result);
+        saveProgressStore(next);
+        return next;
       });
+
+      setSelectedSelfRating(undefined);
+      setSessionResult(result);
     },
     []
   );
@@ -211,10 +330,13 @@ export function App() {
     );
 
     engineRef.current = engine;
+    listenerRef.current = new LiveChordListener();
 
     return () => {
       engine.dispose();
       engineRef.current = null;
+      listenerRef.current?.stop();
+      listenerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finishGoalSession]);
@@ -243,6 +365,16 @@ export function App() {
     goal.mode,
     goal.targetCycles,
   ]);
+
+  // Keep LiveChordListener synced with the currently highlighted chord & bar
+  useEffect(() => {
+    if (!micListenEnabled || !listenerRef.current) return;
+    const targetChord = patternChords[activeChordIndex] ?? patternChords[0];
+    if (!targetChord) return;
+    const barKey = `${completedBars}-${targetChord.id}`;
+    const isActivelyPlayingChord = isPlaying && phase === 'play' && !isSwitchBeatNow;
+    listenerRef.current.setTargetChord(targetChord, barKey, isActivelyPlayingChord);
+  }, [micListenEnabled, patternChords, activeChordIndex, completedBars, isPlaying, phase, isSwitchBeatNow]);
 
   useEffect(() => {
     if (!isPlaying || phase !== 'play') return;
@@ -283,6 +415,7 @@ export function App() {
 
   const handleReset = useCallback(() => {
     engineRef.current?.stopAndReset();
+    listenerRef.current?.resetSessionStats();
     setIsPlaying(false);
     setHasStartedSession(false);
     setPhase('idle');
@@ -293,6 +426,27 @@ export function App() {
     setCompletedCycles(0);
     setElapsedSeconds(0);
   }, []);
+
+  const handleTabChange = useCallback(
+    (nextTab: AppTab) => {
+      if (nextTab !== 'practice') {
+        if (isPlaying) {
+          engineRef.current?.pause();
+          setIsPlaying(false);
+          setPhase('idle');
+          setActiveBeatInBar(null);
+          setIsSwitchBeatNow(false);
+        }
+        if (micListenEnabled) {
+          listenerRef.current?.stop();
+          setMicListenEnabled(false);
+          setMicFeedback(null);
+        }
+      }
+      setActiveTab(nextTab);
+    },
+    [isPlaying, micListenEnabled]
+  );
 
   const handleTogglePlay = useCallback(() => {
     setSessionResult(null);
@@ -307,6 +461,7 @@ export function App() {
 
     const startingFresh = !hasStartedSession;
     if (startingFresh) {
+      listenerRef.current?.resetSessionStats();
       setElapsedSeconds(0);
       setCompletedBars(0);
       setCompletedCycles(0);
@@ -317,6 +472,40 @@ export function App() {
     setIsPlaying(true);
     engineRef.current?.start({ resetPosition: startingFresh });
   }, [isPlaying, hasStartedSession]);
+
+  const handleToggleMicListen = async () => {
+    if (micListenEnabled) {
+      listenerRef.current?.stop();
+      setMicListenEnabled(false);
+      setMicFeedback(null);
+      setMicNotice(null);
+      return;
+    }
+
+    setMicNotice(null);
+    const targetChord = patternChords[activeChordIndex] ?? patternChords[0];
+    if (targetChord) {
+      listenerRef.current?.setTargetChord(targetChord, `0-${targetChord.id}`, false);
+    }
+
+    const ok = await listenerRef.current?.start(
+      (fb) => setMicFeedback(fb),
+      (err) => {
+        setMicNotice(err);
+        setMicListenEnabled(false);
+      }
+    );
+
+    if (ok) {
+      setMicListenEnabled(true);
+      if (strumEnabled) {
+        setStrumEnabled(false);
+        setMicNotice(
+          'Mic Listen active! Guitar Strum audio was auto-muted so your mic hears only YOUR guitar (wear headphones if you want both).'
+        );
+      }
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -332,10 +521,19 @@ export function App() {
         setPresetsOpen(false);
         setHelpOpen(false);
         setSessionResult(null);
+        setTutorOpen(false);
         return;
       }
 
-      if (editingSlot !== null || helpOpen || sessionResult !== null) return;
+      if (
+        activeTab !== 'practice' ||
+        tutorOpen ||
+        editingSlot !== null ||
+        helpOpen ||
+        sessionResult !== null
+      ) {
+        return;
+      }
 
       if (e.code === 'Space' && !isFormControl) {
         e.preventDefault();
@@ -367,11 +565,12 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingSlot, helpOpen, sessionResult, handleTogglePlay, handleReset]);
+  }, [activeTab, tutorOpen, editingSlot, helpOpen, sessionResult, handleTogglePlay, handleReset]);
 
   const handlePatternLengthChange = (newLen: number) => {
     if (newLen === patternIds.length) return;
     handleReset();
+    setActiveLessonId(null);
 
     setPatternIds((prev) => {
       if (newLen < prev.length) {
@@ -393,6 +592,7 @@ export function App() {
 
   const handleSelectChordForSlot = (chordId: string) => {
     if (editingSlot === null) return;
+    setActiveLessonId(null);
     setPatternIds((prev) => prev.map((id, idx) => (idx === editingSlot ? chordId : id)));
     const picked = getChordById(chordId);
     engineRef.current?.playChordPreview(picked.frets);
@@ -401,6 +601,7 @@ export function App() {
 
   const handleApplyPreset = (chordIds: string[], recommendedBpm: number) => {
     handleReset();
+    setActiveLessonId(null);
     setPatternIds(chordIds);
     setBpm(recommendedBpm);
     setPresetsOpen(false);
@@ -408,6 +609,7 @@ export function App() {
 
   const handleShufflePattern = () => {
     handleReset();
+    setActiveLessonId(null);
     const len = patternIds.length;
     const pool = [...OPEN_SHUFFLE_POOL];
     const picked: string[] = [];
@@ -422,11 +624,142 @@ export function App() {
     engineRef.current?.playChordPreview(chord.frets);
   };
 
+  const handlePlaySingleString = (stringIndex: number) => {
+    engineRef.current?.playSingleString(stringIndex, 0);
+  };
+
   const handleGoalChange = (nextGoal: GoalConfig) => {
     if (nextGoal.mode !== goal.mode) {
       handleReset();
     }
     setGoal(nextGoal);
+  };
+
+  const handleLoadDrill = useCallback(
+    (drill: RecommendedDrill) => {
+      handleReset();
+      setPatternIds(drill.chordIds);
+      setBpm(drill.bpm);
+      setStrumsPerBar(drill.strumsPerBar);
+      setGoal((prev) => ({
+        ...prev,
+        mode: 'reps',
+        targetCycles: drill.targetCycles,
+      }));
+      setActiveLessonId(drill.lessonId ?? null);
+      setShowDiagrams(true);
+      setTutorOpen(false);
+      setActiveTab('practice');
+    },
+    [handleReset]
+  );
+
+  const handleStartLesson = useCallback(
+    (lesson: BeginnerLesson) => {
+      handleReset();
+      setPatternIds(lesson.chordIds);
+      setBpm(lesson.recommendedBpm);
+      setStrumsPerBar(lesson.strumsPerBar);
+      setGoal((prev) => ({
+        ...prev,
+        mode: 'reps',
+        targetCycles: lesson.targetCycles,
+      }));
+      setShowDiagrams(!lesson.hideDiagrams);
+      setActiveLessonId(lesson.id);
+      setActiveTab('practice');
+    },
+    [handleReset]
+  );
+
+  const handleToggleDayZeroComplete = () => {
+    setProgress((prev) => {
+      const next: ProgressStore = {
+        ...prev,
+        dayZeroCompleted: !prev.dayZeroCompleted,
+      };
+      saveProgressStore(next);
+      return next;
+    });
+  };
+
+  const handleSelectSelfRating = (rating: SelfCheckRating) => {
+    setSelectedSelfRating(rating);
+    if (!sessionResult?.id) return;
+    setProgress((prev) => {
+      const next = updateSessionSelfRating(prev, sessionResult.id!, rating);
+      saveProgressStore(next);
+      return next;
+    });
+  };
+
+  const handleSendTutorMessage = useCallback(
+    async (text: string) => {
+      const userMsg: TutorMessage = {
+        id: `u_${Date.now()}`,
+        role: 'user',
+        content: text,
+        timestamp: Date.now(),
+      };
+      setTutorMessages((prev) => [...prev, userMsg]);
+      setTutorThinking(true);
+      setTutorWarning(null);
+
+      const snapshot = buildLearnerSnapshot(progress, stats, {
+        chordIds: patternIds,
+        bpm,
+        strumsPerBar,
+      });
+
+      const reply = await askGuitarTutor(
+        text,
+        [...tutorMessages, userMsg],
+        snapshot,
+        tutorSettings,
+        progress
+      );
+
+      if (reply.warning) {
+        setTutorWarning(reply.warning);
+      }
+
+      const assistantMsg: TutorMessage = {
+        id: `a_${Date.now()}`,
+        role: 'assistant',
+        content: reply.content,
+        timestamp: Date.now(),
+        providerLabel: reply.providerLabel,
+        drill: reply.drill,
+      };
+
+      setTutorMessages((prev) => [...prev, assistantMsg]);
+      setTutorThinking(false);
+    },
+    [progress, stats, patternIds, bpm, strumsPerBar, tutorMessages, tutorSettings]
+  );
+
+  const handleOpenTutorWithPrompt = useCallback(
+    (prompt: string) => {
+      setTutorOpen(true);
+      void handleSendTutorMessage(prompt);
+    },
+    [handleSendTutorMessage]
+  );
+
+  const handleAskTutorReviewSession = () => {
+    if (!sessionResult) return;
+    const chordsText = sessionResult.chordSymbols.join(' → ');
+    const micText =
+      sessionResult.micSummary && sessionResult.micSummary.totalBars > 0
+        ? ` My microphone clarity score was ${sessionResult.micSummary.averageClarity}% (${sessionResult.micSummary.cleanBars}/${sessionResult.micSummary.totalBars} clean bars).`
+        : selectedSelfRating
+          ? ` I rated it as "${selectedSelfRating}".`
+          : '';
+
+    const prompt = `I just finished practicing ${chordsText} at ${sessionResult.bpm} BPM (${sessionResult.completedSwitches} switches).${micText} Please evaluate how I did and tell me what I should practice next!`;
+    setSessionResult(null);
+    handleReset();
+    handleOpenTutorWithPrompt(prompt);
   };
 
   const progressRatio = useMemo(() => {
@@ -447,203 +780,311 @@ export function App() {
   return (
     <div className="app-shell">
       <HeaderBar
+        activeTab={activeTab}
+        onChangeTab={handleTabChange}
         goal={goal}
         elapsedSeconds={elapsedSeconds}
         completedCycles={completedCycles}
         completedSwitches={completedBars}
         progressRatio={progressRatio}
         stats={stats}
+        streakDays={progress.streakDays}
         showDiagrams={showDiagrams}
         onToggleDiagrams={() => setShowDiagrams((prev) => !prev)}
         onOpenHelp={() => setHelpOpen(true)}
+        onOpenTutor={() => setTutorOpen((prev) => !prev)}
+        tutorOpen={tutorOpen}
       />
 
       <main className="workspace">
-        <section className="stage-section" aria-label="Chord switching stage">
-          {/* Open Toolbar directly on white canvas */}
-          <div className="stage-toolbar">
-            <div className="toolbar-group">
-              <div className="segmented" role="group" aria-label="Pattern length">
-                {[2, 3, 4].map((count) => (
-                  <button
-                    key={count}
-                    type="button"
-                    className={`segmented-btn ${patternIds.length === count ? 'is-selected-blue' : ''}`}
-                    onClick={() => handlePatternLengthChange(count)}
-                  >
-                    {count} Chords
-                  </button>
-                ))}
-              </div>
+        {activeTab === 'learn' && (
+          <LearnView
+            progress={progress}
+            onToggleDayZeroComplete={handleToggleDayZeroComplete}
+            onPlayString={handlePlaySingleString}
+            onStartLesson={handleStartLesson}
+            onOpenTuner={() => handleTabChange('tuner')}
+            onOpenTutorWithPrompt={handleOpenTutorWithPrompt}
+          />
+        )}
 
-              <div className="segmented" role="group" aria-label="Strums per bar">
-                {[
-                  { val: 1, label: '1 + 3 sw' },
-                  { val: 2, label: '2 + 2 sw' },
-                  { val: 3, label: '3 + 1 sw' },
-                  { val: 4, label: '4 strums' },
-                ].map((opt) => (
-                  <button
-                    key={opt.val}
-                    type="button"
-                    className={`segmented-btn ${strumsPerBar === opt.val ? 'is-selected' : ''}`}
-                    onClick={() => setStrumsPerBar(opt.val)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+        {activeTab === 'tuner' && (
+          <TunerView onPlayReferenceString={handlePlaySingleString} />
+        )}
 
-            <div className="toolbar-group">
-              {phase === 'count-in' && (
-                <div className="cue-status-pill is-count-in">
-                  <span>Count-in</span>
-                  <div className="count-in-dots tabular">
-                    {[1, 2, 3, 4].map((b) => (
-                      <span
-                        key={b}
-                        className={`count-in-dot ${activeBeatInBar === b ? 'is-now' : ''}`}
-                      >
-                        {b}
-                      </span>
-                    ))}
+        {activeTab === 'progress' && (
+          <ProgressView
+            progress={progress}
+            stats={stats}
+            evaluation={evaluation}
+            onStartDrill={handleLoadDrill}
+            onAskTutorEvaluate={() =>
+              handleOpenTutorWithPrompt(
+                'Please evaluate my guitar progress so far, point out my weakest spots, and recommend my next practice drill.'
+              )
+            }
+          />
+        )}
+
+        {activeTab === 'practice' && (
+          <>
+            <section className="stage-section" aria-label="Chord switching stage">
+              {/* Contextual Lesson / Anchor-Finger Tip Banner */}
+              {(activeLesson || pairCoachTip) && (
+                <div className="coach-context-strip">
+                  <div className="coach-context-left">
+                    <Lightbulb size={15} className="coach-context-ico" />
+                    <div className="coach-context-text">
+                      {activeLesson && (
+                        <strong className="coach-lesson-label">{activeLesson.title}: </strong>
+                      )}
+                      <span>{pairCoachTip}</span>
+                    </div>
                   </div>
+                  {activeLesson && (
+                    <button
+                      type="button"
+                      className="mini-clear-btn"
+                      onClick={() => setActiveLessonId(null)}
+                      title="Leave guided lesson mode"
+                      aria-label="Leave guided lesson mode"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
                 </div>
               )}
 
-              {phase === 'play' && !isSwitchBeatNow && (
-                <div className="cue-status-pill is-strum tabular">
-                  <span>Strum {currentChord.symbol}</span>
-                  <span>· {activeBeatInBar}/4</span>
-                </div>
-              )}
-
-              {phase === 'play' && isSwitchBeatNow && (
-                <div className="cue-status-pill is-switch">
-                  <span>Switch</span>
-                  <ArrowRight size={13} strokeWidth={2.5} />
-                  <span>{nextChord.symbol}</span>
-                </div>
-              )}
-
-              <button type="button" className="flat-btn" onClick={handleShufflePattern}>
-                <Shuffle size={14} />
-                <span>Shuffle</span>
-              </button>
-
-              <div className="presets-wrap" ref={presetsWrapRef}>
-                <button
-                  type="button"
-                  className={`flat-btn ${presetsOpen ? 'is-active' : ''}`}
-                  onClick={() => setPresetsOpen((prev) => !prev)}
-                  aria-expanded={presetsOpen}
-                >
-                  <Music2 size={14} />
-                  <span>Presets</span>
-                  <ChevronDown size={14} />
-                </button>
-
-                {presetsOpen && (
-                  <div className="presets-popover" role="menu">
-                    {PATTERN_PRESETS.map((preset) => (
+              {/* Open Toolbar directly on white canvas */}
+              <div className="stage-toolbar">
+                <div className="toolbar-group">
+                  <div className="segmented" role="group" aria-label="Pattern length">
+                    {[2, 3, 4].map((count) => (
                       <button
-                        key={preset.id}
+                        key={count}
                         type="button"
-                        className="preset-item"
-                        onClick={() => handleApplyPreset(preset.chords, preset.recommendedBpm)}
+                        className={`segmented-btn ${
+                          patternIds.length === count ? 'is-selected-blue' : ''
+                        }`}
+                        onClick={() => handlePatternLengthChange(count)}
                       >
-                        <span className="preset-item-name">{preset.name}</span>
-                        <span className="preset-item-bpm tabular">{preset.recommendedBpm} BPM</span>
+                        {count} Chords
                       </button>
                     ))}
                   </div>
-                )}
+
+                  <div className="segmented" role="group" aria-label="Strums per bar">
+                    {[
+                      { val: 1, label: '1 + 3 sw' },
+                      { val: 2, label: '2 + 2 sw' },
+                      { val: 3, label: '3 + 1 sw' },
+                      { val: 4, label: '4 strums' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        className={`segmented-btn ${strumsPerBar === opt.val ? 'is-selected' : ''}`}
+                        onClick={() => setStrumsPerBar(opt.val)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="toolbar-group">
+                  {phase === 'count-in' && (
+                    <div className="cue-status-pill is-count-in">
+                      <span>Count-in</span>
+                      <div className="count-in-dots tabular">
+                        {[1, 2, 3, 4].map((b) => (
+                          <span
+                            key={b}
+                            className={`count-in-dot ${activeBeatInBar === b ? 'is-now' : ''}`}
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {phase === 'play' && !isSwitchBeatNow && (
+                    <div className="cue-status-pill is-strum tabular">
+                      <span>Strum {currentChord.symbol}</span>
+                      <span>· {activeBeatInBar}/4</span>
+                    </div>
+                  )}
+
+                  {phase === 'play' && isSwitchBeatNow && (
+                    <div className="cue-status-pill is-switch">
+                      <span>Switch</span>
+                      <ArrowRight size={13} strokeWidth={2.5} />
+                      <span>{nextChord.symbol}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className={`flat-btn ${micListenEnabled ? 'is-mic-on' : ''}`}
+                    onClick={() => void handleToggleMicListen()}
+                    title="Listen to your real guitar through your microphone and score chord clarity"
+                  >
+                    {micListenEnabled ? <Mic size={14} /> : <MicOff size={14} />}
+                    <span>{micListenEnabled ? 'Mic Listening' : 'Mic Listen'}</span>
+                  </button>
+
+                  <button type="button" className="flat-btn" onClick={handleShufflePattern}>
+                    <Shuffle size={14} />
+                    <span>Shuffle</span>
+                  </button>
+
+                  <div className="presets-wrap" ref={presetsWrapRef}>
+                    <button
+                      type="button"
+                      className={`flat-btn ${presetsOpen ? 'is-active' : ''}`}
+                      onClick={() => setPresetsOpen((prev) => !prev)}
+                      aria-expanded={presetsOpen}
+                    >
+                      <Music2 size={14} />
+                      <span>Presets</span>
+                      <ChevronDown size={14} />
+                    </button>
+
+                    {presetsOpen && (
+                      <div className="presets-popover" role="menu">
+                        {PATTERN_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            className="preset-item"
+                            onClick={() =>
+                              handleApplyPreset(preset.chords, preset.recommendedBpm)
+                            }
+                          >
+                            <span className="preset-item-name">{preset.name}</span>
+                            <span className="preset-item-bpm tabular">
+                              {preset.recommendedBpm} BPM
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
 
-          {/* 2, 3, or 4 Clean White Chord Cards */}
-          <div className={`chord-grid cols-${patternChords.length}`}>
-            {patternChords.map((chord, idx) => {
-              const isCurrentCard = phase === 'play' && activeChordIndex === idx;
-              const isUpNext =
-                phase === 'play' &&
-                isSwitchBeatNow &&
-                idx === nextChordIndex &&
-                nextChordIndex !== activeChordIndex;
+              {/* Live Mic Chord Feedback Strip */}
+              {micListenEnabled && (
+                <div
+                  className={`mic-live-strip is-${micFeedback?.status ?? 'silent'}`}
+                  aria-live="polite"
+                >
+                  <div className="mic-live-left">
+                    <span className="mic-live-dot" />
+                    <strong>
+                      {micFeedback ? micFeedback.hint : `Listening for ${currentChord.symbol}…`}
+                    </strong>
+                  </div>
+                  <div className="mic-live-right tabular">
+                    {micFeedback && micFeedback.status !== 'silent' ? (
+                      <span>Clarity {micFeedback.clarity}%</span>
+                    ) : (
+                      <span>Strum your guitar near the mic</span>
+                    )}
+                  </div>
+                </div>
+              )}
 
-              return (
-                <ChordCard
-                  key={`${idx}-${chord.id}`}
-                  chord={chord}
-                  slotIndex={idx}
-                  patternLength={patternChords.length}
-                  strumsPerBar={strumsPerBar}
-                  isCurrentCard={isCurrentCard}
-                  isUpNext={isUpNext}
-                  activeBeatInBar={isCurrentCard ? activeBeatInBar : null}
-                  isSwitchBeatNow={isCurrentCard && isSwitchBeatNow}
-                  showDiagram={showDiagrams}
-                  onSelectChange={() => setEditingSlot(idx)}
-                  onPreviewAudio={() => handlePreviewChord(chord)}
-                />
-              );
-            })}
-          </div>
+              {micNotice && (
+                <div className="alert-banner is-warn" style={{ marginTop: -8 }}>
+                  <span>{micNotice}</span>
+                </div>
+              )}
 
-          {/* Clean Finger Color Key */}
-          {showDiagrams && (
-            <div className="finger-legend-bar" aria-label="Finger legend">
-              {FINGER_LEGEND.map((item) => (
-                <span key={item.finger} className="legend-item">
-                  <span className="legend-dot" style={{ backgroundColor: item.color }}>
-                    {item.finger}
+              {/* 2, 3, or 4 Clean White Chord Cards */}
+              <div className={`chord-grid cols-${patternChords.length}`}>
+                {patternChords.map((chord, idx) => {
+                  const isCurrentCard = phase === 'play' && activeChordIndex === idx;
+                  const isUpNext =
+                    phase === 'play' &&
+                    isSwitchBeatNow &&
+                    idx === nextChordIndex &&
+                    nextChordIndex !== activeChordIndex;
+
+                  return (
+                    <ChordCard
+                      key={`${idx}-${chord.id}`}
+                      chord={chord}
+                      slotIndex={idx}
+                      patternLength={patternChords.length}
+                      strumsPerBar={strumsPerBar}
+                      isCurrentCard={isCurrentCard}
+                      isUpNext={isUpNext}
+                      activeBeatInBar={isCurrentCard ? activeBeatInBar : null}
+                      isSwitchBeatNow={isCurrentCard && isSwitchBeatNow}
+                      showDiagram={showDiagrams}
+                      onSelectChange={() => setEditingSlot(idx)}
+                      onPreviewAudio={() => handlePreviewChord(chord)}
+                    />
+                  );
+                })}
+              </div>
+
+              {/* Clean Finger Color Key */}
+              {showDiagrams && (
+                <div className="finger-legend-bar" aria-label="Finger legend">
+                  {FINGER_LEGEND.map((item) => (
+                    <span key={item.finger} className="legend-item">
+                      <span className="legend-dot" style={{ backgroundColor: item.color }}>
+                        {item.finger}
+                      </span>
+                      <span>{item.name}</span>
+                    </span>
+                  ))}
+                  <span className="legend-item">
+                    <span className="legend-glyph">○</span>
+                    <span>Open</span>
                   </span>
-                  <span>{item.name}</span>
-                </span>
-              ))}
-              <span className="legend-item">
-                <span className="legend-glyph">○</span>
-                <span>Open</span>
-              </span>
-              <span className="legend-item">
-                <span className="legend-glyph mute">×</span>
-                <span>Mute</span>
-              </span>
-            </div>
-          )}
-        </section>
+                  <span className="legend-item">
+                    <span className="legend-glyph mute">×</span>
+                    <span>Mute</span>
+                  </span>
+                </div>
+              )}
+            </section>
 
-        {/* Open Minimal Control Row */}
-        <ControlDeck
-          bpm={bpm}
-          onChangeBpm={setBpm}
-          metronomeSound={metronomeSound}
-          onChangeSound={(nextSound) => {
-            setMetronomeSound(nextSound);
-            if (!isPlaying && metronomeEnabled) {
-              engineRef.current?.playSampleClick(nextSound);
-            }
-          }}
-          metronomeEnabled={metronomeEnabled}
-          onToggleMetronome={() => setMetronomeEnabled((prev) => !prev)}
-          strumEnabled={strumEnabled}
-          onToggleStrum={() => setStrumEnabled((prev) => !prev)}
-          countInEnabled={countInEnabled}
-          onToggleCountIn={() => setCountInEnabled((prev) => !prev)}
-          accentBeatOne={accentBeatOne}
-          onToggleAccent={() => setAccentBeatOne((prev) => !prev)}
-          goal={goal}
-          onChangeGoal={handleGoalChange}
-          isPlaying={isPlaying}
-          hasStartedSession={hasStartedSession}
-          elapsedSeconds={elapsedSeconds}
-          completedSwitches={completedBars}
-          completedCycles={completedCycles}
-          onTogglePlay={handleTogglePlay}
-          onReset={handleReset}
-        />
+            {/* Open Minimal Control Row */}
+            <ControlDeck
+              bpm={bpm}
+              onChangeBpm={setBpm}
+              metronomeSound={metronomeSound}
+              onChangeSound={(nextSound) => {
+                setMetronomeSound(nextSound);
+                if (!isPlaying && metronomeEnabled) {
+                  engineRef.current?.playSampleClick(nextSound);
+                }
+              }}
+              metronomeEnabled={metronomeEnabled}
+              onToggleMetronome={() => setMetronomeEnabled((prev) => !prev)}
+              strumEnabled={strumEnabled}
+              onToggleStrum={() => setStrumEnabled((prev) => !prev)}
+              countInEnabled={countInEnabled}
+              onToggleCountIn={() => setCountInEnabled((prev) => !prev)}
+              accentBeatOne={accentBeatOne}
+              onToggleAccent={() => setAccentBeatOne((prev) => !prev)}
+              goal={goal}
+              onChangeGoal={handleGoalChange}
+              isPlaying={isPlaying}
+              hasStartedSession={hasStartedSession}
+              elapsedSeconds={elapsedSeconds}
+              completedSwitches={completedBars}
+              completedCycles={completedCycles}
+              onTogglePlay={handleTogglePlay}
+              onReset={handleReset}
+            />
+          </>
+        )}
       </main>
 
       <ChordPickerModal
@@ -657,6 +1098,9 @@ export function App() {
 
       <CompletionModal
         result={sessionResult}
+        selectedRating={selectedSelfRating}
+        onSelectRating={handleSelectSelfRating}
+        onAskTutorReview={handleAskTutorReviewSession}
         onRepeatSame={() => {
           setSessionResult(null);
           handleReset();
@@ -681,6 +1125,25 @@ export function App() {
       />
 
       <ShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
+
+      <AiTutorDrawer
+        isOpen={tutorOpen}
+        messages={tutorMessages}
+        isThinking={tutorThinking}
+        warningMsg={tutorWarning}
+        settings={tutorSettings}
+        onChangeSettings={(next) => {
+          setTutorSettings(next);
+          saveTutorSettings(next);
+        }}
+        onSendMessage={(text) => void handleSendTutorMessage(text)}
+        onClearChat={() => {
+          setTutorMessages([WELCOME_TUTOR_MESSAGE]);
+          setTutorWarning(null);
+        }}
+        onLoadDrill={handleLoadDrill}
+        onClose={() => setTutorOpen(false)}
+      />
     </div>
   );
 }

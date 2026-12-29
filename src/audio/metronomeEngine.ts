@@ -574,6 +574,15 @@ export class MetronomeEngine {
     }
   }
 
+  /** Plays a single acoustic guitar string (0 = Low E .. 5 = High e) for tuning & Day-0 learning */
+  public playSingleString(stringIndex: number, fret = 0): void {
+    const frets = [-1, -1, -1, -1, -1, -1];
+    if (stringIndex >= 0 && stringIndex < 6) {
+      frets[stringIndex] = fret;
+    }
+    this.playChordPreview(frets);
+  }
+
   /** Plays a single accented Beat-1 sample click when switching metronome tone */
   public playSampleClick(soundOverride?: MetronomeSound): void {
     if (!this.settings.metronomeEnabled) return;

@@ -1,17 +1,29 @@
 import React from 'react';
-import { ArrowRight, RotateCcw, Trophy, Zap } from 'lucide-react';
-import type { SessionResult } from '../types';
+import { ArrowRight, Mic, RotateCcw, Sparkles, Trophy, Zap } from 'lucide-react';
+import type { SelfCheckRating, SessionResult } from '../types';
 import { formatElapsed } from '../utils/time';
 
 interface CompletionModalProps {
   result: SessionResult | null;
+  selectedRating?: SelfCheckRating;
+  onSelectRating: (rating: SelfCheckRating) => void;
+  onAskTutorReview: () => void;
   onRepeatSame: () => void;
   onLevelUpBpm: () => void;
   onClose: () => void;
 }
 
+const SELF_CHECK_OPTIONS: Array<{ value: SelfCheckRating; label: string; sub: string }> = [
+  { value: 'clean', label: 'Clean & Smooth', sub: 'Felt good!' },
+  { value: 'buzzy', label: 'A Bit Buzzy', sub: 'Almost there' },
+  { value: 'struggled', label: 'Still Tricky', sub: 'Need slower speed' },
+];
+
 export const CompletionModal: React.FC<CompletionModalProps> = ({
   result,
+  selectedRating,
+  onSelectRating,
+  onAskTutorReview,
   onRepeatSame,
   onLevelUpBpm,
   onClose,
@@ -19,6 +31,9 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
   if (!result) return null;
 
   const nextBpm = Math.min(200, result.bpm + 5);
+  const hasMicData = Boolean(
+    result.micSummary && result.micSummary.enabled && result.micSummary.totalBars > 0
+  );
 
   return (
     <div
@@ -36,7 +51,7 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
             <Trophy size={30} strokeWidth={2.1} />
           </div>
 
-          <h2 className="victory-title">Goal Complete</h2>
+          <h2 className="victory-title">Session Complete!</h2>
 
           <div className="victory-pattern">
             {result.chordSymbols.map((sym, idx) => (
@@ -64,7 +79,48 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
             </div>
           </div>
 
+          {hasMicData && result.micSummary ? (
+            <div className="victory-mic-box">
+              <div className="victory-mic-head">
+                <Mic size={14} />
+                <span>Microphone Evaluation</span>
+              </div>
+              <div className="victory-mic-score tabular">
+                <strong>{result.micSummary.averageClarity}%</strong> average clarity ·{' '}
+                {result.micSummary.cleanBars}/{result.micSummary.totalBars} clean bars
+              </div>
+            </div>
+          ) : (
+            <div className="self-check-box">
+              <div className="self-check-label">How did your chords sound? (Saves to Progress)</div>
+              <div className="self-check-row">
+                {SELF_CHECK_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`self-check-btn ${
+                      selectedRating === opt.value ? 'is-selected' : ''
+                    }`}
+                    onClick={() => onSelectRating(opt.value)}
+                  >
+                    <strong>{opt.label}</strong>
+                    <span>{opt.sub}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="victory-actions">
+            <button
+              type="button"
+              className="btn-primary btn-blue"
+              onClick={onAskTutorReview}
+            >
+              <Sparkles size={16} />
+              <span>Ask AI Tutor to Review Session</span>
+            </button>
+
             {result.bpm < 200 && (
               <button
                 type="button"

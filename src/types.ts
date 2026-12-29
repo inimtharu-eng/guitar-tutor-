@@ -4,6 +4,8 @@ export type FutureChordCategory = 'maj7' | 'min7' | 'dim' | 'sus';
 
 export type ChordDifficulty = 'open' | 'easy-barre' | 'barre';
 
+export type AppTab = 'learn' | 'tuner' | 'practice' | 'progress';
+
 export interface ChordBarre {
   /** Absolute fret number of the barre */
   fret: number;
@@ -65,14 +67,30 @@ export interface PracticeStats {
   lastPracticeDate: string;
 }
 
+export type SelfCheckRating = 'clean' | 'buzzy' | 'struggled';
+
+export interface MicEvaluationSummary {
+  enabled: boolean;
+  averageClarity: number;
+  cleanBars: number;
+  totalBars: number;
+  perChordClarity: Record<string, number>;
+}
+
 export interface SessionResult {
+  id?: string;
+  timestamp?: number;
   goalMode: GoalMode;
   elapsedSeconds: number;
   completedCycles: number;
   completedSwitches: number;
   bpm: number;
+  chordIds?: string[];
   chordSymbols: string[];
   strumsPerBar: number;
+  lessonId?: string;
+  micSummary?: MicEvaluationSummary;
+  selfRating?: SelfCheckRating;
 }
 
 export interface BeatTickEvent {
@@ -87,4 +105,141 @@ export interface BeatTickEvent {
   completedBars: number;
   /** Total completed full pattern cycles so far */
   completedCycles: number;
+}
+
+export type MasteryLevel = 'new' | 'learning' | 'comfortable' | 'mastered';
+
+export interface ChordMasteryRecord {
+  chordId: string;
+  attempts: number;
+  bestBpm: number;
+  averageClarity: number;
+  level: MasteryLevel;
+  lastPracticedAt: number;
+}
+
+export interface TransitionRecord {
+  key: string;
+  fromId: string;
+  toId: string;
+  sessions: number;
+  bestBpm: number;
+  averageClarity: number;
+  lastPracticedAt: number;
+}
+
+export interface SessionHistoryEntry {
+  id: string;
+  timestamp: number;
+  chordIds: string[];
+  chordSymbols: string[];
+  bpm: number;
+  strumsPerBar: number;
+  elapsedSeconds: number;
+  completedSwitches: number;
+  completedCycles: number;
+  lessonId?: string;
+  micClarity?: number;
+  selfRating?: SelfCheckRating;
+}
+
+export interface ProgressStore {
+  dayZeroCompleted: boolean;
+  completedLessonIds: string[];
+  chordMastery: Record<string, ChordMasteryRecord>;
+  transitions: Record<string, TransitionRecord>;
+  history: SessionHistoryEntry[];
+  streakDays: number;
+  lastStreakDate: string;
+}
+
+export interface GuitarStringInfo {
+  index: number;
+  stringNumber: number;
+  note: string;
+  label: string;
+  frequency: number;
+  mnemonicWord: string;
+  description: string;
+}
+
+export interface BeginnerLesson {
+  id: string;
+  stage: number;
+  stageTitle: string;
+  title: string;
+  subtitle: string;
+  goalText: string;
+  steps: string[];
+  anchorTip: string;
+  chordIds: string[];
+  recommendedBpm: number;
+  strumsPerBar: number;
+  targetCycles: number;
+  hideDiagrams?: boolean;
+}
+
+export interface RecommendedDrill {
+  title: string;
+  reason: string;
+  chordIds: string[];
+  bpm: number;
+  strumsPerBar: number;
+  targetCycles: number;
+  lessonId?: string;
+}
+
+export interface LearnerEvaluation {
+  skillScore: number;
+  stageLabel: string;
+  masteredChordsCount: number;
+  completedLessonsCount: number;
+  totalLessonsCount: number;
+  strengths: string[];
+  weakChords: ChordMasteryRecord[];
+  weakTransitions: TransitionRecord[];
+  recommendedDrill: RecommendedDrill;
+}
+
+export type TutorProvider = 'offline' | 'openrouter' | 'groq';
+
+export interface TutorSettings {
+  provider: TutorProvider;
+  openRouterKey: string;
+  openRouterModel: string;
+  groqKey: string;
+  groqModel: string;
+}
+
+export interface TutorMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: number;
+  providerLabel?: string;
+  drill?: RecommendedDrill;
+}
+
+export interface LearnerProfileSnapshot {
+  skillScore: number;
+  stageLabel: string;
+  streakDays: number;
+  totalSessions: number;
+  totalMinutes: number;
+  totalSwitches: number;
+  dayZeroCompleted: boolean;
+  completedLessonIds: string[];
+  currentChords: string[];
+  currentBpm: number;
+  currentStrumsPerBar: number;
+  strongChords: string[];
+  weakChords: Array<{ chordId: string; clarity: number; bestBpm: number }>;
+  weakTransitions: Array<{ pair: string; clarity: number; bestBpm: number }>;
+  recentSessions: Array<{
+    chords: string;
+    bpm: number;
+    switches: number;
+    clarity?: number;
+    selfRating?: SelfCheckRating;
+  }>;
 }
