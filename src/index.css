@@ -3255,3 +3255,22 @@ kbd {
   background: var(--blue-soft);
   color: var(--blue);
 }
+
+/* ==================== COMPLETION MODAL CLOSE BUTTON & POLISH ==================== */
+.victory-modal-panel {
+  position: relative;
+}
+
+.victory-close-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 2;
+}
+
+.victory-actions .btn-primary {
+  height: auto;
+  min-height: 48px;
+  padding: 10px 20px;
+  line-height: 1.25;
+}

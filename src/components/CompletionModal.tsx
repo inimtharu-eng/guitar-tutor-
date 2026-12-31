@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, Mic, RotateCcw, Sparkles, Trophy, Zap } from 'lucide-react';
+import { ArrowRight, Mic, RotateCcw, Sparkles, Trophy, X, Zap } from 'lucide-react';
 import type { BeginnerLesson, SelfCheckRating, SessionResult } from '../types';
 import { formatElapsed } from '../utils/time';
 
@@ -49,7 +49,17 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-panel narrow">
+      <div className="modal-panel narrow victory-modal-panel">
+        <button
+          type="button"
+          className="modal-close victory-close-btn"
+          onClick={onClose}
+          aria-label="Close popup"
+          title="Close"
+        >
+          <X size={16} />
+        </button>
+
         <div className="victory-hero">
           <div className="victory-badge">
             <Trophy size={30} strokeWidth={2.1} />
