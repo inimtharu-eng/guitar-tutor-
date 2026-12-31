@@ -3259,29 +3259,64 @@ kbd {
 /* ==================== COMPLETION MODAL CLOSE BUTTON & POLISH ==================== */
 .victory-modal-panel {
   position: relative;
+  max-width: 472px;
+  max-height: 92vh;
 }
 
 .victory-close-btn {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: 14px;
+  right: 14px;
   z-index: 2;
+}
+
+.victory-hero {
+  padding: 20px 22px 20px;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.victory-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 28px;
+}
+
+.victory-title-row .victory-badge {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+}
+
+.victory-title-row .victory-title {
+  font-size: 1.32rem;
+}
+
+.victory-modal-panel .victory-stat {
+  padding: 10px 8px;
+  gap: 2px;
+}
+
+.victory-modal-panel .victory-stat-val {
+  font-size: 1.15rem;
+}
+
+.victory-actions {
+  gap: 8px;
+  margin-top: 2px;
 }
 
 .victory-actions .btn-primary {
   height: auto;
-  min-height: 48px;
-  padding: 10px 20px;
+  min-height: 44px;
+  padding: 9px 18px;
   line-height: 1.25;
-}
-
-.victory-hero {
-  padding: 24px 24px 22px;
-  gap: 14px;
-  overflow-y: auto;
+  font-size: 0.9rem;
 }
 
 .victory-secondary-row .btn-primary {
-  min-height: 44px;
+  min-height: 42px;
   padding: 8px 14px;
 }

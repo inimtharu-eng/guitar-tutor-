@@ -61,11 +61,12 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
         </button>
 
         <div className="victory-hero">
-          <div className="victory-badge">
-            <Trophy size={30} strokeWidth={2.1} />
+          <div className="victory-title-row">
+            <div className="victory-badge">
+              <Trophy size={22} strokeWidth={2.2} />
+            </div>
+            <h2 className="victory-title">Session Complete!</h2>
           </div>
-
-          <h2 className="victory-title">Session Complete!</h2>
 
           <div className="victory-pattern">
             {result.chordSymbols.map((sym, idx) => (
