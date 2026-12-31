@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Lightbulb,
   Mic,
   MicOff,
   Music2,
   Shuffle,
-  X,
 } from 'lucide-react';
 import {
   askGuitarTutor,
@@ -27,7 +29,13 @@ import { ProgressView } from './components/ProgressView';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { TunerView } from './components/TunerView';
 import { FINGER_LEGEND, PATTERN_PRESETS, getChordById } from './data/chords';
-import { getLessonById, getTransitionTip } from './data/curriculum';
+import {
+  BEGINNER_LESSONS,
+  findLessonMatchingChords,
+  getAdjacentLessons,
+  getLessonById,
+  getTransitionTip,
+} from './data/curriculum';
 import type {
   AppTab,
   BeatTickEvent,
@@ -227,13 +235,36 @@ export function App() {
     [activeLessonId]
   );
 
+  const effectiveLesson = useMemo(
+    () => activeLesson ?? findLessonMatchingChords(patternIds, strumsPerBar),
+    [activeLesson, patternIds, strumsPerBar]
+  );
+
+  const {
+    currentIndex: lessonIndex,
+    prevLesson,
+    nextLesson,
+  } = useMemo(
+    () => getAdjacentLessons(effectiveLesson?.id, progress.completedLessonIds),
+    [effectiveLesson?.id, progress.completedLessonIds]
+  );
+
+  const completionNextLesson = useMemo(
+    () =>
+      getAdjacentLessons(
+        sessionResult?.lessonId ?? effectiveLesson?.id,
+        progress.completedLessonIds
+      ).nextLesson,
+    [sessionResult?.lessonId, effectiveLesson?.id, progress.completedLessonIds]
+  );
+
   const pairCoachTip = useMemo(() => {
-    if (activeLesson) return activeLesson.anchorTip;
+    if (effectiveLesson) return effectiveLesson.anchorTip;
     if (patternIds.length >= 2) {
       return getTransitionTip(patternIds[0], patternIds[1]);
     }
     return null;
-  }, [activeLesson, patternIds]);
+  }, [effectiveLesson, patternIds]);
 
   const finishGoalSession = useCallback(
     (finalOverride?: {
@@ -277,6 +308,10 @@ export function App() {
         return updated;
       });
 
+      const matchedLessonId =
+        snap.activeLessonId ??
+        findLessonMatchingChords(snap.patternIds, snap.strumsPerBar)?.id;
+
       const now = Date.now();
       const result: SessionResult = {
         id: `sess_${now}`,
@@ -289,7 +324,7 @@ export function App() {
         chordIds: [...snap.patternIds],
         chordSymbols: snap.patternIds.map((id) => getChordById(id).symbol),
         strumsPerBar: snap.strumsPerBar,
-        lessonId: snap.activeLessonId ?? undefined,
+        lessonId: matchedLessonId,
         micSummary,
       };
 
@@ -882,31 +917,61 @@ export function App() {
         {activeTab === 'practice' && (
           <>
             <section className="stage-section" aria-label="Chord switching stage">
-              {/* Contextual Lesson / Anchor-Finger Tip Banner */}
-              {(activeLesson || pairCoachTip) && (
-                <div className="coach-context-strip">
-                  <div className="coach-context-left">
-                    <Lightbulb size={15} className="coach-context-ico" />
-                    <div className="coach-context-text">
-                      {activeLesson && (
-                        <strong className="coach-lesson-label">{activeLesson.title}: </strong>
-                      )}
-                      <span>{pairCoachTip}</span>
-                    </div>
+              {/* Lesson Path & Anchor-Finger Tip Strip */}
+              <div className="coach-context-strip">
+                <div className="coach-context-left">
+                  <Lightbulb size={15} className="coach-context-ico" />
+                  <div className="coach-context-text">
+                    {effectiveLesson ? (
+                      <>
+                        <span className="lesson-num-badge tabular">
+                          Lesson {lessonIndex + 1}/{BEGINNER_LESSONS.length}
+                        </span>
+                        {progress.completedLessonIds.includes(effectiveLesson.id) && (
+                          <span className="lesson-done-tag">
+                            <CheckCircle2 size={12} />
+                            <span>Done</span>
+                          </span>
+                        )}
+                        <strong className="coach-lesson-label">
+                          {effectiveLesson.title}:
+                        </strong>
+                        <span>{pairCoachTip}</span>
+                      </>
+                    ) : (
+                      <span>
+                        {pairCoachTip ??
+                          'Free Practice — pick any chords or jump straight to your next guided lesson.'}
+                      </span>
+                    )}
                   </div>
-                  {activeLesson && (
+                </div>
+
+                <div className="lesson-path-nav">
+                  {prevLesson && (
                     <button
                       type="button"
-                      className="mini-clear-btn"
-                      onClick={() => setActiveLessonId(null)}
-                      title="Leave guided lesson mode"
-                      aria-label="Leave guided lesson mode"
+                      className="lesson-nav-btn"
+                      onClick={() => handleStartLesson(prevLesson)}
+                      title={`Previous: ${prevLesson.title}`}
                     >
-                      <X size={13} />
+                      <ChevronLeft size={14} />
+                      <span>Prev</span>
+                    </button>
+                  )}
+                  {nextLesson && (
+                    <button
+                      type="button"
+                      className="lesson-nav-btn is-next"
+                      onClick={() => handleStartLesson(nextLesson)}
+                      title={`Next: ${nextLesson.title}`}
+                    >
+                      <span>Next Lesson</span>
+                      <ChevronRight size={14} />
                     </button>
                   )}
                 </div>
-              )}
+              </div>
 
               {/* Open Toolbar directly on white canvas */}
               <div className="stage-toolbar">
@@ -1152,6 +1217,11 @@ export function App() {
       <CompletionModal
         result={sessionResult}
         selectedRating={selectedSelfRating}
+        nextLesson={completionNextLesson}
+        onNextLesson={(lesson) => {
+          setSessionResult(null);
+          handleStartLesson(lesson);
+        }}
         onSelectRating={handleSelectSelfRating}
         onAskTutorReview={handleAskTutorReviewSession}
         onRepeatSame={() => {

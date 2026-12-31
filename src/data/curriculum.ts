@@ -304,3 +304,49 @@ export function getLessonById(id: string | undefined): BeginnerLesson | undefine
   if (!id) return undefined;
   return BEGINNER_LESSONS.find((lesson) => lesson.id === id);
 }
+
+export function findLessonMatchingChords(
+  chordIds: string[],
+  strumsPerBar?: number
+): BeginnerLesson | undefined {
+  const matches = BEGINNER_LESSONS.filter(
+    (lesson) =>
+      lesson.chordIds.length === chordIds.length &&
+      lesson.chordIds.every((id, idx) => id === chordIds[idx])
+  );
+  if (matches.length === 0) return undefined;
+  if (typeof strumsPerBar === 'number') {
+    const exactStrum = matches.find((l) => l.strumsPerBar === strumsPerBar);
+    if (exactStrum) return exactStrum;
+  }
+  return matches[0];
+}
+
+export function getAdjacentLessons(
+  lessonId: string | undefined,
+  completedLessonIds: string[]
+): {
+  currentIndex: number;
+  prevLesson: BeginnerLesson | null;
+  nextLesson: BeginnerLesson | null;
+} {
+  if (lessonId) {
+    const idx = BEGINNER_LESSONS.findIndex((l) => l.id === lessonId);
+    if (idx !== -1) {
+      return {
+        currentIndex: idx,
+        prevLesson: idx > 0 ? BEGINNER_LESSONS[idx - 1] : null,
+        nextLesson: idx + 1 < BEGINNER_LESSONS.length ? BEGINNER_LESSONS[idx + 1] : null,
+      };
+    }
+  }
+
+  const nextUncompleted =
+    BEGINNER_LESSONS.find((l) => !completedLessonIds.includes(l.id)) ?? BEGINNER_LESSONS[0];
+
+  return {
+    currentIndex: -1,
+    prevLesson: null,
+    nextLesson: nextUncompleted,
+  };
+}

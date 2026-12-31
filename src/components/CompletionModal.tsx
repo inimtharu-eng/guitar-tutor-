@@ -1,11 +1,13 @@
 import React from 'react';
 import { ArrowRight, Mic, RotateCcw, Sparkles, Trophy, Zap } from 'lucide-react';
-import type { SelfCheckRating, SessionResult } from '../types';
+import type { BeginnerLesson, SelfCheckRating, SessionResult } from '../types';
 import { formatElapsed } from '../utils/time';
 
 interface CompletionModalProps {
   result: SessionResult | null;
   selectedRating?: SelfCheckRating;
+  nextLesson?: BeginnerLesson | null;
+  onNextLesson?: (lesson: BeginnerLesson) => void;
   onSelectRating: (rating: SelfCheckRating) => void;
   onAskTutorReview: () => void;
   onRepeatSame: () => void;
@@ -22,6 +24,8 @@ const SELF_CHECK_OPTIONS: Array<{ value: SelfCheckRating; label: string; sub: st
 export const CompletionModal: React.FC<CompletionModalProps> = ({
   result,
   selectedRating,
+  nextLesson,
+  onNextLesson,
   onSelectRating,
   onAskTutorReview,
   onRepeatSame,
@@ -112,6 +116,17 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
           )}
 
           <div className="victory-actions">
+            {nextLesson && onNextLesson && (
+              <button
+                type="button"
+                className="btn-primary btn-green"
+                onClick={() => onNextLesson(nextLesson)}
+              >
+                <span>Next Lesson: {nextLesson.title}</span>
+                <ArrowRight size={17} strokeWidth={2.4} />
+              </button>
+            )}
+
             <button
               type="button"
               className="btn-primary btn-blue"
@@ -124,7 +139,7 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
             {result.bpm < 200 && (
               <button
                 type="button"
-                className="btn-primary btn-green"
+                className={nextLesson && onNextLesson ? 'btn-primary btn-outline' : 'btn-primary btn-green'}
                 onClick={onLevelUpBpm}
               >
                 <Zap size={17} fill="currentColor" />

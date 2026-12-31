@@ -3004,3 +3004,89 @@ kbd {
     flex-direction: column;
   }
 }
+
+/* ==================== LESSON PATH STRIP IN PRACTICE ==================== */
+.coach-context-strip {
+  flex-wrap: wrap;
+}
+
+.coach-context-left {
+  flex: 1;
+  min-width: 240px;
+}
+
+.coach-context-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.4;
+}
+
+.lesson-num-badge {
+  display: inline-flex;
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid var(--blue-border);
+  color: var(--blue);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.lesson-done-tag {
+  background: var(--green-soft);
+  border: 1px solid var(--green-border);
+  color: var(--green-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.lesson-path-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.lesson-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--blue-border);
+  background: #ffffff;
+  color: var(--ink-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.lesson-nav-btn:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.lesson-nav-btn.is-next {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #ffffff;
+}
+
+.lesson-nav-btn.is-next:hover {
+  background: var(--blue-hover);
+  border-color: var(--blue-hover);
+  color: #ffffff;
+}
