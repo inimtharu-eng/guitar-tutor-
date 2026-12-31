@@ -884,7 +884,7 @@ export function App() {
         tutorOpen={tutorOpen}
       />
 
-      <main className="workspace">
+      <main className={`workspace ${activeTab === 'practice' ? 'is-practice' : ''}`}>
         {activeTab === 'learn' && (
           <LearnView
             progress={progress}
@@ -915,64 +915,9 @@ export function App() {
         )}
 
         {activeTab === 'practice' && (
-          <>
-            <section className="stage-section" aria-label="Chord switching stage">
-              {/* Lesson Path & Anchor-Finger Tip Strip */}
-              <div className="coach-context-strip">
-                <div className="coach-context-left">
-                  <Lightbulb size={15} className="coach-context-ico" />
-                  <div className="coach-context-text">
-                    {effectiveLesson ? (
-                      <>
-                        <span className="lesson-num-badge tabular">
-                          Lesson {lessonIndex + 1}/{BEGINNER_LESSONS.length}
-                        </span>
-                        {progress.completedLessonIds.includes(effectiveLesson.id) && (
-                          <span className="lesson-done-tag">
-                            <CheckCircle2 size={12} />
-                            <span>Done</span>
-                          </span>
-                        )}
-                        <strong className="coach-lesson-label">
-                          {effectiveLesson.title}:
-                        </strong>
-                        <span>{pairCoachTip}</span>
-                      </>
-                    ) : (
-                      <span>
-                        {pairCoachTip ??
-                          'Free Practice — pick any chords or jump straight to your next guided lesson.'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="lesson-path-nav">
-                  {prevLesson && (
-                    <button
-                      type="button"
-                      className="lesson-nav-btn"
-                      onClick={() => handleStartLesson(prevLesson)}
-                      title={`Previous: ${prevLesson.title}`}
-                    >
-                      <ChevronLeft size={14} />
-                      <span>Prev</span>
-                    </button>
-                  )}
-                  {nextLesson && (
-                    <button
-                      type="button"
-                      className="lesson-nav-btn is-next"
-                      onClick={() => handleStartLesson(nextLesson)}
-                      title={`Next: ${nextLesson.title}`}
-                    >
-                      <span>Next Lesson</span>
-                      <ChevronRight size={14} />
-                    </button>
-                  )}
-                </div>
-              </div>
-
+          <div className="practice-layout">
+            <div className="practice-main">
+              <section className="stage-section" aria-label="Chord switching stage">
               {/* Open Toolbar directly on white canvas */}
               <div className="stage-toolbar">
                 <div className="toolbar-group">
@@ -1201,7 +1146,102 @@ export function App() {
               onTogglePlay={handleTogglePlay}
               onReset={handleReset}
             />
-          </>
+            </div>
+
+            <aside
+              className="practice-side-panel"
+              aria-label="Lesson tips and navigation"
+            >
+              <div className="side-panel-badges">
+                {effectiveLesson ? (
+                  <>
+                    <span className="lesson-num-badge tabular">
+                      Lesson {lessonIndex + 1} / {BEGINNER_LESSONS.length}
+                    </span>
+                    {progress.completedLessonIds.includes(effectiveLesson.id) && (
+                      <span className="lesson-done-tag">
+                        <CheckCircle2 size={13} />
+                        <span>Done</span>
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="lesson-num-badge">Practice Tips</span>
+                )}
+              </div>
+
+              <h2 className="side-panel-title">
+                {effectiveLesson
+                  ? effectiveLesson.title
+                  : patternChords.map((c) => c.symbol).join(' → ')}
+              </h2>
+
+              {pairCoachTip && (
+                <div className="side-tip-highlight">
+                  <div className="side-tip-label">
+                    <Lightbulb size={17} />
+                    <span>Finger Tip</span>
+                  </div>
+                  <p className="side-tip-body">{pairCoachTip}</p>
+                </div>
+              )}
+
+              <div className="side-tips-section">
+                <div className="side-tips-heading">
+                  {effectiveLesson ? 'How to play this lesson' : 'Chord Tips'}
+                </div>
+                {effectiveLesson ? (
+                  <ol className="side-tips-list">
+                    {effectiveLesson.steps.map((step, idx) => (
+                      <li key={idx}>{step}</li>
+                    ))}
+                  </ol>
+                ) : (
+                  <ul className="side-tips-list">
+                    {Array.from(
+                      new Map(patternChords.map((c) => [c.id, c])).values()
+                    ).map((chord) => (
+                      <li key={chord.id}>
+                        <strong>{chord.symbol}:</strong> {chord.tip}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="side-panel-actions">
+                {nextLesson && (
+                  <>
+                    <div className="side-next-meta">
+                      <span>Up next</span>
+                      <strong>{nextLesson.title}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-primary btn-blue"
+                      onClick={() => handleStartLesson(nextLesson)}
+                      title={`Next: ${nextLesson.title}`}
+                    >
+                      <span>Next Lesson</span>
+                      <ChevronRight size={18} strokeWidth={2.5} />
+                    </button>
+                  </>
+                )}
+
+                {prevLesson && (
+                  <button
+                    type="button"
+                    className="btn-primary btn-outline"
+                    onClick={() => handleStartLesson(prevLesson)}
+                    title={`Previous: ${prevLesson.title}`}
+                  >
+                    <ChevronLeft size={16} />
+                    <span>Previous Lesson</span>
+                  </button>
+                )}
+              </div>
+            </aside>
+          </div>
         )}
       </main>
 
