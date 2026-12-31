@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, RefreshCw, Volume2 } from 'lucide-react';
+import { ArrowRight, ListMusic, RefreshCw, Volume2 } from 'lucide-react';
 import type { ChordDefinition } from '../types';
 import { ChordDiagram } from './ChordDiagram';
 
@@ -15,6 +15,7 @@ interface ChordCardProps {
   showDiagram: boolean;
   onSelectChange: () => void;
   onPreviewAudio: () => void;
+  onPreviewArpeggio: () => void;
 }
 
 export const ChordCard: React.FC<ChordCardProps> = ({
@@ -29,6 +30,7 @@ export const ChordCard: React.FC<ChordCardProps> = ({
   showDiagram,
   onSelectChange,
   onPreviewAudio,
+  onPreviewArpeggio,
 }) => {
   const isChordLit = isCurrentCard && activeBeatInBar !== null && !isSwitchBeatNow;
 
@@ -67,12 +69,23 @@ export const ChordCard: React.FC<ChordCardProps> = ({
         <div className="chord-card-tools">
           <button
             type="button"
-            className="mini-tool-btn audio-btn"
+            className={`mini-tool-btn ${patternLength === 4 ? 'audio-btn' : ''}`}
             onClick={onPreviewAudio}
-            title={`Listen to ${chord.name}`}
-            aria-label={`Listen to ${chord.name}`}
+            title={`Listen to real ${chord.name} strum`}
+            aria-label={`Listen to real ${chord.name} strum`}
           >
             <Volume2 size={14} />
+            {patternLength < 4 && <span>Strum</span>}
+          </button>
+          <button
+            type="button"
+            className={`mini-tool-btn ${patternLength === 4 ? 'audio-btn' : ''}`}
+            onClick={onPreviewArpeggio}
+            title={`Hear ${chord.name} strings one by one`}
+            aria-label={`Hear ${chord.name} strings one by one`}
+          >
+            <ListMusic size={14} />
+            {patternLength < 4 && <span>1-by-1</span>}
           </button>
           <button
             type="button"

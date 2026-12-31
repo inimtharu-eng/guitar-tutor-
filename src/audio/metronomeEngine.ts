@@ -1,16 +1,24 @@
-import type { BeatTickEvent, MetronomeSound } from '../types';
+import { Soundfont } from 'smplr';
+import type { BeatTickEvent, GuitarTone, MetronomeSound } from '../types';
 
 export interface EngineSettings {
   bpm: number;
   patternFrets: number[][];
   strumsPerBar: number;
   sound: MetronomeSound;
+  guitarTone: GuitarTone;
   metronomeEnabled: boolean;
   strumEnabled: boolean;
   accentBeatOne: boolean;
   countInEnabled: boolean;
   targetCycles: number | null;
 }
+
+const GUITAR_SOUNDFONT_MAP: Record<GuitarTone, string> = {
+  steel: 'acoustic_guitar_steel',
+  nylon: 'acoustic_guitar_nylon',
+  electric: 'electric_guitar_clean',
+};
 
 const OPEN_STRING_MIDI = [40, 45, 50, 55, 59, 64]; // E2, A2, D3, G3, B3, E4
 
@@ -108,6 +116,9 @@ export class MetronomeEngine {
   private masterGain: GainNode | null = null;
   private guitarBus: BiquadFilterNode | null = null;
   private stringBufferCache: Map<number, AudioBuffer> = new Map();
+  private soundfonts: Map<GuitarTone, Soundfont> = new Map();
+  private readyTones: Set<GuitarTone> = new Set();
+  private activeSoundfontTone: GuitarTone | null = null;
   private activeStrum: { gain: GainNode; level: number } | null = null;
   private activeStrumSources: Set<AudioBufferSourceNode> = new Set();
 
@@ -175,7 +186,34 @@ export class MetronomeEngine {
       compressor.connect(this.ctx.destination);
     }
 
+    // Begin loading real recorded guitar samples in the background (with instant Karplus-Strong fallback)
+    this.ensureSoundfont(this.ctx, this.settings.guitarTone);
+
     return { ctx: this.ctx, out: this.masterGain!, guitarOut: this.guitarBus! };
+  }
+
+  private ensureSoundfont(ctx: AudioContext, tone: GuitarTone): Soundfont | null {
+    const existing = this.soundfonts.get(tone);
+    if (existing) return existing;
+
+    try {
+      const sf = Soundfont(ctx, {
+        instrument: GUITAR_SOUNDFONT_MAP[tone],
+        destination: this.masterGain ?? undefined,
+        volume: 112,
+      });
+      this.soundfonts.set(tone, sf);
+      void sf.ready
+        .then(() => {
+          this.readyTones.add(tone);
+        })
+        .catch(() => {
+          // Offline or CDN blocked — keep Karplus-Strong fallback seamlessly
+        });
+      return sf;
+    } catch {
+      return null;
+    }
   }
 
   private getStringBuffer(ctx: AudioContext, midi: number): AudioBuffer {
@@ -192,6 +230,9 @@ export class MetronomeEngine {
     const nextLen = this.settings.patternFrets.length;
     if (nextLen !== prevLen && this.chordIndex >= nextLen) {
       this.chordIndex = 0;
+    }
+    if (partial.guitarTone && this.ctx) {
+      this.ensureSoundfont(this.ctx, partial.guitarTone);
     }
   }
 
@@ -264,6 +305,16 @@ export class MetronomeEngine {
   public dispose(): void {
     this.stopAndReset();
     this.stringBufferCache.clear();
+    for (const sf of this.soundfonts.values()) {
+      try {
+        sf.stop();
+        sf.disconnect();
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+    this.soundfonts.clear();
+    this.readyTones.clear();
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
@@ -283,6 +334,18 @@ export class MetronomeEngine {
   }
 
   private dampActiveStrumNow(): void {
+    if (this.activeSoundfontTone) {
+      const sf = this.soundfonts.get(this.activeSoundfontTone);
+      if (sf) {
+        try {
+          sf.stop();
+        } catch {
+          // ignore
+        }
+      }
+      this.activeSoundfontTone = null;
+    }
+
     if (!this.ctx || !this.activeStrum) return;
     const now = this.ctx.currentTime;
     const { gain, level } = this.activeStrum;
@@ -407,6 +470,18 @@ export class MetronomeEngine {
   }
 
   private scheduleStrumDampAt(time: number): void {
+    if (this.activeSoundfontTone) {
+      const sf = this.soundfonts.get(this.activeSoundfontTone);
+      if (sf) {
+        try {
+          sf.stop({ time });
+        } catch {
+          // ignore
+        }
+      }
+      this.activeSoundfontTone = null;
+    }
+
     if (!this.activeStrum) return;
     const { gain, level } = this.activeStrum;
     try {
@@ -418,11 +493,60 @@ export class MetronomeEngine {
     this.activeStrum = null;
   }
 
-  private scheduleGuitarStrum(time: number, frets: number[], strumVolume: number): void {
+  private scheduleGuitarStrum(
+    time: number,
+    frets: number[],
+    strumVolume: number,
+    staggerOverrideSec?: number,
+    durationSec = 1.9
+  ): void {
     if (!this.ctx || !this.guitarBus) return;
     const ctx = this.ctx;
+    const secondsPerBeat = 60.0 / Math.max(30, Math.min(220, this.settings.bpm));
+    const staggerSec =
+      staggerOverrideSec ?? Math.min(0.022, Math.max(0.014, secondsPerBeat * 0.03));
 
-    // Gently damp any previous strum so repeated strums stay crisp and clear
+    // Prefer real recorded guitar Soundfont samples once loaded
+    const tone = this.settings.guitarTone;
+    const sf = this.soundfonts.get(tone);
+    if (sf && this.readyTones.has(tone)) {
+      if (this.activeSoundfontTone) {
+        const prevSf = this.soundfonts.get(this.activeSoundfontTone);
+        if (prevSf) {
+          try {
+            prevSf.stop({ time });
+          } catch {
+            // ignore
+          }
+        }
+      }
+      this.activeSoundfontTone = tone;
+
+      let order = 0;
+      frets.forEach((fret, stringIdx) => {
+        if (fret < 0) return;
+        const midi = OPEN_STRING_MIDI[stringIdx] + fret;
+        const startTime = time + order * staggerSec;
+        order += 1;
+        const velocity = Math.round(
+          Math.max(40, Math.min(127, (88 + stringIdx * 3) * (strumVolume / 0.72)))
+        );
+        try {
+          sf.start({
+            note: midi,
+            time: startTime,
+            velocity,
+            duration: durationSec,
+            ampRelease: 0.25,
+          });
+        } catch {
+          // ignore scheduling edge cases
+        }
+      });
+      return;
+    }
+
+    // Fallback: Karplus-Strong acoustic waveguide synthesis while samples load or when offline
     if (this.activeStrum) {
       const { gain: oldGain, level: oldLevel } = this.activeStrum;
       try {
@@ -438,9 +562,6 @@ export class MetronomeEngine {
     strumGain.connect(this.guitarBus);
     this.activeStrum = { gain: strumGain, level: strumVolume };
 
-    const secondsPerBeat = 60.0 / Math.max(30, Math.min(220, this.settings.bpm));
-    // Natural downward pick sweep across unmuted strings (tightens smoothly at higher tempos)
-    const staggerSec = Math.min(0.022, secondsPerBeat * 0.03);
     const activeCount = frets.filter((f) => f >= 0).length || 1;
     const perStringGain = 1 / Math.sqrt(activeCount);
 
@@ -456,7 +577,6 @@ export class MetronomeEngine {
       source.buffer = buffer;
 
       const sGain = ctx.createGain();
-      // Slight bass warmth + gentle treble clarity across strings
       const stringBalance = stringIdx <= 1 ? 1.05 : 0.96;
       sGain.gain.setValueAtTime(perStringGain * stringBalance, startTime);
 
@@ -564,13 +684,27 @@ export class MetronomeEngine {
   public playChordPreview(frets: number[]): void {
     const { ctx } = this.ensureGraph();
     const triggerStrum = () => {
-      this.scheduleGuitarStrum(ctx.currentTime + 0.015, frets, 0.72);
+      this.scheduleGuitarStrum(ctx.currentTime + 0.015, frets, 0.72, 0.022, 2.1);
     };
 
     if (ctx.state === 'running') {
       triggerStrum();
     } else {
       void ctx.resume().then(triggerStrum);
+    }
+  }
+
+  /** Plays each unmuted string of a chord one by one so beginners can hear every note clearly */
+  public playChordArpeggio(frets: number[]): void {
+    const { ctx } = this.ensureGraph();
+    const triggerArp = () => {
+      this.scheduleGuitarStrum(ctx.currentTime + 0.015, frets, 0.72, 0.22, 2.4);
+    };
+
+    if (ctx.state === 'running') {
+      triggerArp();
+    } else {
+      void ctx.resume().then(triggerArp);
     }
   }
 

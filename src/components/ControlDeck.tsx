@@ -11,7 +11,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { GoalConfig, GoalMode, MetronomeSound } from '../types';
+import type { GoalConfig, GoalMode, GuitarTone, MetronomeSound } from '../types';
 import { formatElapsed, formatTime } from '../utils/time';
 
 interface ControlDeckProps {
@@ -19,6 +19,8 @@ interface ControlDeckProps {
   onChangeBpm: (nextBpm: number) => void;
   metronomeSound: MetronomeSound;
   onChangeSound: (sound: MetronomeSound) => void;
+  guitarTone: GuitarTone;
+  onChangeGuitarTone: (tone: GuitarTone) => void;
   metronomeEnabled: boolean;
   onToggleMetronome: () => void;
   strumEnabled: boolean;
@@ -47,11 +49,19 @@ const SOUND_OPTIONS: { id: MetronomeSound; label: string }[] = [
   { id: 'soft', label: 'Soft' },
 ];
 
+const GUITAR_TONE_OPTIONS: { id: GuitarTone; label: string }[] = [
+  { id: 'steel', label: 'Steel' },
+  { id: 'nylon', label: 'Nylon' },
+  { id: 'electric', label: 'Electric' },
+];
+
 export const ControlDeck: React.FC<ControlDeckProps> = ({
   bpm,
   onChangeBpm,
   metronomeSound,
   onChangeSound,
+  guitarTone,
+  onChangeGuitarTone,
   metronomeEnabled,
   onToggleMetronome,
   strumEnabled,
@@ -222,6 +232,23 @@ export const ControlDeck: React.FC<ControlDeckProps> = ({
           >
             Accent 1
           </button>
+        </div>
+
+        <div className="guitar-tone-row">
+          <span className="guitar-tone-label">Guitar Sound</span>
+          <div className="segmented" role="group" aria-label="Guitar sound tone">
+            {GUITAR_TONE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`segmented-btn ${guitarTone === opt.id ? 'is-selected-blue' : ''}`}
+                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                onClick={() => onChangeGuitarTone(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

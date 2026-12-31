@@ -19,6 +19,7 @@ interface LearnViewProps {
   progress: ProgressStore;
   onToggleDayZeroComplete: () => void;
   onPlayString: (stringIndex: number) => void;
+  onPreviewChord: (chordId: string) => void;
   onStartLesson: (lesson: BeginnerLesson) => void;
   onOpenTuner: () => void;
   onOpenTutorWithPrompt: (prompt: string) => void;
@@ -28,6 +29,7 @@ export const LearnView: React.FC<LearnViewProps> = ({
   progress,
   onToggleDayZeroComplete,
   onPlayString,
+  onPreviewChord,
   onStartLesson,
   onOpenTuner,
   onOpenTutorWithPrompt,
@@ -260,14 +262,26 @@ export const LearnView: React.FC<LearnViewProps> = ({
                     >
                       <div className="lesson-card-top">
                         <div className="lesson-chords-pills">
-                          {lesson.chordIds.map((cid, idx) => (
-                            <React.Fragment key={`${lesson.id}-${cid}-${idx}`}>
-                              <span className="chord-mini-pill">{getChordById(cid).symbol}</span>
-                              {idx < lesson.chordIds.length - 1 && (
-                                <ArrowRight size={12} color="#94A3B8" />
-                              )}
-                            </React.Fragment>
-                          ))}
+                          {lesson.chordIds.map((cid, idx) => {
+                            const chord = getChordById(cid);
+                            return (
+                              <React.Fragment key={`${lesson.id}-${cid}-${idx}`}>
+                                <button
+                                  type="button"
+                                  className="chord-mini-pill chord-mini-pill-btn"
+                                  onClick={() => onPreviewChord(cid)}
+                                  title={`Click to hear real ${chord.name} sound`}
+                                  aria-label={`Hear real ${chord.name} chord`}
+                                >
+                                  <Volume2 size={11} />
+                                  <span>{chord.symbol}</span>
+                                </button>
+                                {idx < lesson.chordIds.length - 1 && (
+                                  <ArrowRight size={12} color="#94A3B8" />
+                                )}
+                              </React.Fragment>
+                            );
+                          })}
                         </div>
 
                         {isDone ? (

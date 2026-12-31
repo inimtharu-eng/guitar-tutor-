@@ -42,6 +42,7 @@ import type {
   BeginnerLesson,
   ChordDefinition,
   GoalConfig,
+  GuitarTone,
   MetronomeSound,
   PracticeStats,
   ProgressStore,
@@ -136,6 +137,7 @@ export function App() {
   const [strumsPerBar, setStrumsPerBar] = useState<number>(2);
   const [bpm, setBpm] = useState<number>(55);
   const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>('woodblock');
+  const [guitarTone, setGuitarTone] = useState<GuitarTone>('steel');
   const [metronomeEnabled, setMetronomeEnabled] = useState<boolean>(true);
   const [strumEnabled, setStrumEnabled] = useState<boolean>(true);
   const [countInEnabled, setCountInEnabled] = useState<boolean>(true);
@@ -347,6 +349,7 @@ export function App() {
         patternFrets,
         strumsPerBar,
         sound: metronomeSound,
+        guitarTone,
         metronomeEnabled,
         strumEnabled,
         accentBeatOne,
@@ -391,6 +394,7 @@ export function App() {
       patternFrets,
       strumsPerBar,
       sound: metronomeSound,
+      guitarTone,
       metronomeEnabled,
       strumEnabled,
       accentBeatOne,
@@ -402,6 +406,7 @@ export function App() {
     patternFrets,
     strumsPerBar,
     metronomeSound,
+    guitarTone,
     metronomeEnabled,
     strumEnabled,
     accentBeatOne,
@@ -712,6 +717,10 @@ export function App() {
     engineRef.current?.playChordPreview(chord.frets);
   };
 
+  const handlePreviewArpeggio = (chord: ChordDefinition) => {
+    engineRef.current?.playChordArpeggio(chord.frets);
+  };
+
   const handlePlaySingleString = (stringIndex: number) => {
     engineRef.current?.playSingleString(stringIndex, 0);
   };
@@ -890,6 +899,7 @@ export function App() {
             progress={progress}
             onToggleDayZeroComplete={handleToggleDayZeroComplete}
             onPlayString={handlePlaySingleString}
+            onPreviewChord={(id) => handlePreviewChord(getChordById(id))}
             onStartLesson={handleStartLesson}
             onOpenTuner={() => handleTabChange('tuner')}
             onOpenTutorWithPrompt={handleOpenTutorWithPrompt}
@@ -1089,6 +1099,7 @@ export function App() {
                       showDiagram={showDiagrams}
                       onSelectChange={() => setEditingSlot(idx)}
                       onPreviewAudio={() => handlePreviewChord(chord)}
+                      onPreviewArpeggio={() => handlePreviewArpeggio(chord)}
                     />
                   );
                 })}
@@ -1126,6 +1137,14 @@ export function App() {
                 setMetronomeSound(nextSound);
                 if (!isPlaying && metronomeEnabled) {
                   engineRef.current?.playSampleClick(nextSound);
+                }
+              }}
+              guitarTone={guitarTone}
+              onChangeGuitarTone={(nextTone) => {
+                setGuitarTone(nextTone);
+                engineRef.current?.updateSettings({ guitarTone: nextTone });
+                if (!isPlaying && patternChords[0]) {
+                  engineRef.current?.playChordPreview(patternChords[0].frets);
                 }
               }}
               metronomeEnabled={metronomeEnabled}

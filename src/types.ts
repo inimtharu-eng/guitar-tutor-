@@ -49,6 +49,8 @@ export interface PatternPreset {
 
 export type MetronomeSound = 'woodblock' | 'click' | 'soft';
 
+export type GuitarTone = 'steel' | 'nylon' | 'electric';
+
 export type GoalMode = 'time' | 'reps';
 
 export interface GoalConfig {
