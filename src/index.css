@@ -3274,3 +3274,14 @@ kbd {
   padding: 10px 20px;
   line-height: 1.25;
 }
+
+.victory-hero {
+  padding: 24px 24px 22px;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.victory-secondary-row .btn-primary {
+  min-height: 44px;
+  padding: 8px 14px;
+}

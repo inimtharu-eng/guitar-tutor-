@@ -146,17 +146,6 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
               <span>Ask AI Tutor to Review Session</span>
             </button>
 
-            {result.bpm < 200 && (
-              <button
-                type="button"
-                className={nextLesson && onNextLesson ? 'btn-primary btn-outline' : 'btn-primary btn-green'}
-                onClick={onLevelUpBpm}
-              >
-                <Zap size={17} fill="currentColor" />
-                <span>Practice at {nextBpm} BPM</span>
-              </button>
-            )}
-
             <div className="victory-secondary-row">
               <button
                 type="button"
@@ -164,15 +153,27 @@ export const CompletionModal: React.FC<CompletionModalProps> = ({
                 onClick={onRepeatSame}
               >
                 <RotateCcw size={15} />
-                <span>Repeat</span>
+                <span>Do Again</span>
               </button>
-              <button
-                type="button"
-                className="btn-primary btn-outline"
-                onClick={onClose}
-              >
-                <span>Done</span>
-              </button>
+
+              {result.bpm < 200 ? (
+                <button
+                  type="button"
+                  className="btn-primary btn-outline"
+                  onClick={onLevelUpBpm}
+                >
+                  <Zap size={15} fill="currentColor" />
+                  <span>{nextBpm} BPM</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary btn-outline"
+                  onClick={onClose}
+                >
+                  <span>Done</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
