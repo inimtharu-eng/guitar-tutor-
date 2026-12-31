@@ -103,11 +103,20 @@ const WELCOME_TUTOR_MESSAGE: TutorMessage = {
     'Welcome! I am your **AI Guitar Tutor**.\nYou do not need any music background — ask me anything (like *"Why do my strings buzz?"* or *"Evaluate my progress"*), and I will read your real practice stats to guide your next step.\nTap **AI Settings** at the top if you want to connect a free OpenRouter or Groq key!',
 };
 
+const VALID_TABS: readonly AppTab[] = ['learn', 'tuner', 'practice', 'progress'];
+
+function parseTabFromHash(hash: string): AppTab | null {
+  const clean = hash.replace(/^#\/?/, '').toLowerCase();
+  return VALID_TABS.includes(clean as AppTab) ? (clean as AppTab) : null;
+}
+
 export function App() {
   const [progress, setProgress] = useState<ProgressStore>(() => loadProgressStore());
   const [stats, setStats] = useState<PracticeStats>(() => loadStats());
 
   const [activeTab, setActiveTab] = useState<AppTab>(() => {
+    const hashTab = parseTabFromHash(window.location.hash);
+    if (hashTab) return hashTab;
     const initialProgress = loadProgressStore();
     return initialProgress.history.length === 0 && !initialProgress.dayZeroCompleted
       ? 'learn'
@@ -428,7 +437,7 @@ export function App() {
   }, []);
 
   const handleTabChange = useCallback(
-    (nextTab: AppTab) => {
+    (nextTab: AppTab, options?: { pushHistory?: boolean }) => {
       if (nextTab !== 'practice') {
         if (isPlaying) {
           engineRef.current?.pause();
@@ -444,9 +453,41 @@ export function App() {
         }
       }
       setActiveTab(nextTab);
+
+      const shouldPush = options?.pushHistory !== false;
+      const targetHash = `#${nextTab}`;
+      if (shouldPush && window.location.hash !== targetHash) {
+        window.history.pushState({ tab: nextTab }, '', targetHash);
+      }
     },
     [isPlaying, micListenEnabled]
   );
+
+  // Initialize URL hash on first load without creating a duplicate Back step
+  useEffect(() => {
+    const targetHash = `#${activeTab}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState({ tab: activeTab }, '', targetHash);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Sync Browser Back / Forward (Alt + Left / Alt + Right) with app tabs
+  useEffect(() => {
+    const syncFromHistory = () => {
+      const hashTab = parseTabFromHash(window.location.hash);
+      if (hashTab) {
+        handleTabChange(hashTab, { pushHistory: false });
+      }
+    };
+
+    window.addEventListener('popstate', syncFromHistory);
+    window.addEventListener('hashchange', syncFromHistory);
+    return () => {
+      window.removeEventListener('popstate', syncFromHistory);
+      window.removeEventListener('hashchange', syncFromHistory);
+    };
+  }, [handleTabChange]);
 
   const handleTogglePlay = useCallback(() => {
     setSessionResult(null);
@@ -554,10 +595,22 @@ export function App() {
       ) {
         e.preventDefault();
         setMetronomeEnabled((prev) => !prev);
-      } else if (e.key === 'ArrowUp' && !isFormControl) {
+      } else if (
+        e.key === 'ArrowUp' &&
+        !isFormControl &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey
+      ) {
         e.preventDefault();
         setBpm((prev) => Math.min(200, prev + 5));
-      } else if (e.key === 'ArrowDown' && !isFormControl) {
+      } else if (
+        e.key === 'ArrowDown' &&
+        !isFormControl &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey
+      ) {
         e.preventDefault();
         setBpm((prev) => Math.max(30, prev - 5));
       }
@@ -649,9 +702,9 @@ export function App() {
       setActiveLessonId(drill.lessonId ?? null);
       setShowDiagrams(true);
       setTutorOpen(false);
-      setActiveTab('practice');
+      handleTabChange('practice');
     },
-    [handleReset]
+    [handleReset, handleTabChange]
   );
 
   const handleStartLesson = useCallback(
@@ -667,9 +720,9 @@ export function App() {
       }));
       setShowDiagrams(!lesson.hideDiagrams);
       setActiveLessonId(lesson.id);
-      setActiveTab('practice');
+      handleTabChange('practice');
     },
-    [handleReset]
+    [handleReset, handleTabChange]
   );
 
   const handleToggleDayZeroComplete = () => {
