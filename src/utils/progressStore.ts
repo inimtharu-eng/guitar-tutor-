@@ -1,5 +1,5 @@
 import { getChordById } from '../data/chords';
-import { BEGINNER_LESSONS } from '../data/curriculum';
+import { BEGINNER_LESSONS, getRecommendedNextLesson } from '../data/curriculum';
 import type {
   ChordMasteryRecord,
   LearnerEvaluation,
@@ -311,10 +311,8 @@ export function evaluateLearnerProgress(store: ProgressStore): LearnerEvaluation
     strengths.push('Fresh start — zero bad habits to unlearn!');
   }
 
-  // Pick next recommended drill: weakest transition first (if clarity < 68), otherwise next uncompleted lesson
-  const nextLesson =
-    BEGINNER_LESSONS.find((l) => !store.completedLessonIds.includes(l.id)) ??
-    BEGINNER_LESSONS[BEGINNER_LESSONS.length - 1];
+  // Pick next recommended drill: weakest transition first (if clarity < 68), otherwise next recommended lesson
+  const nextLesson = getRecommendedNextLesson(store.completedLessonIds);
 
   let recommendedDrill: RecommendedDrill;
   if (weakTransitions.length > 0 && weakTransitions[0].averageClarity < 68) {

@@ -11,7 +11,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import { FINGER_LEGEND, getChordById } from '../data/chords';
-import { BEGINNER_LESSONS, BUZZ_FREE_RULES, GUITAR_STRINGS } from '../data/curriculum';
+import {
+  BEGINNER_LESSONS,
+  BUZZ_FREE_RULES,
+  GUITAR_STRINGS,
+  getRecommendedNextLesson,
+} from '../data/curriculum';
 import type { BeginnerLesson, ProgressStore } from '../types';
 import { ChordDiagram } from './ChordDiagram';
 
@@ -38,9 +43,7 @@ export const LearnView: React.FC<LearnViewProps> = ({
   const [activeStringIdx, setActiveStringIdx] = useState<number | null>(null);
   const sampleChord = getChordById('Am');
 
-  const nextLesson =
-    BEGINNER_LESSONS.find((l) => !progress.completedLessonIds.includes(l.id)) ??
-    BEGINNER_LESSONS[0];
+  const nextLesson = getRecommendedNextLesson(progress.completedLessonIds);
 
   const stages = Array.from(new Set(BEGINNER_LESSONS.map((l) => l.stage)));
 

@@ -322,6 +322,30 @@ export function findLessonMatchingChords(
   return matches[0];
 }
 
+export function getRecommendedNextLesson(completedLessonIds: string[]): BeginnerLesson {
+  if (completedLessonIds.length === 0) {
+    return BEGINNER_LESSONS[0];
+  }
+
+  let highestDoneIdx = -1;
+  BEGINNER_LESSONS.forEach((lesson, idx) => {
+    if (completedLessonIds.includes(lesson.id)) {
+      highestDoneIdx = idx;
+    }
+  });
+
+  for (let i = highestDoneIdx + 1; i < BEGINNER_LESSONS.length; i += 1) {
+    if (!completedLessonIds.includes(BEGINNER_LESSONS[i].id)) {
+      return BEGINNER_LESSONS[i];
+    }
+  }
+
+  return (
+    BEGINNER_LESSONS.find((l) => !completedLessonIds.includes(l.id)) ??
+    BEGINNER_LESSONS[BEGINNER_LESSONS.length - 1]
+  );
+}
+
 export function getAdjacentLessons(
   lessonId: string | undefined,
   completedLessonIds: string[]
@@ -341,8 +365,7 @@ export function getAdjacentLessons(
     }
   }
 
-  const nextUncompleted =
-    BEGINNER_LESSONS.find((l) => !completedLessonIds.includes(l.id)) ?? BEGINNER_LESSONS[0];
+  const nextUncompleted = getRecommendedNextLesson(completedLessonIds);
 
   return {
     currentIndex: -1,

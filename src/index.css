@@ -1849,7 +1849,8 @@ kbd {
 }
 
 .lesson-card.is-completed {
-  border-color: var(--green-border);
+  border-color: var(--blue);
+  background: #fafbff;
 }
 
 .lesson-card-top {

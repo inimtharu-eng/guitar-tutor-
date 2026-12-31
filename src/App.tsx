@@ -34,6 +34,7 @@ import {
   findLessonMatchingChords,
   getAdjacentLessons,
   getLessonById,
+  getRecommendedNextLesson,
   getTransitionTip,
 } from './data/curriculum';
 import type {
@@ -119,9 +120,38 @@ function parseTabFromHash(hash: string): AppTab | null {
   return VALID_TABS.includes(clean as AppTab) ? (clean as AppTab) : null;
 }
 
+const STORAGE_KEY_ACTIVE_LESSON = 'fretswitch_active_lesson_v1';
+
+function loadInitialLesson(initialProgress: ProgressStore): BeginnerLesson {
+  try {
+    const savedId = localStorage.getItem(STORAGE_KEY_ACTIVE_LESSON);
+    if (savedId) {
+      const savedLesson = getLessonById(savedId);
+      if (savedLesson && !initialProgress.completedLessonIds.includes(savedLesson.id)) {
+        return savedLesson;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return getRecommendedNextLesson(initialProgress.completedLessonIds);
+}
+
+function saveActiveLessonId(lessonId: string | null): void {
+  try {
+    if (lessonId) localStorage.setItem(STORAGE_KEY_ACTIVE_LESSON, lessonId);
+    else localStorage.removeItem(STORAGE_KEY_ACTIVE_LESSON);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function App() {
   const [progress, setProgress] = useState<ProgressStore>(() => loadProgressStore());
   const [stats, setStats] = useState<PracticeStats>(() => loadStats());
+  const [initialLesson] = useState<BeginnerLesson>(() =>
+    loadInitialLesson(loadProgressStore())
+  );
 
   const [activeTab, setActiveTab] = useState<AppTab>(() => {
     const hashTab = parseTabFromHash(window.location.hash);
@@ -132,22 +162,22 @@ export function App() {
       : 'practice';
   });
 
-  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
-  const [patternIds, setPatternIds] = useState<string[]>(['Em', 'Am']);
-  const [strumsPerBar, setStrumsPerBar] = useState<number>(2);
-  const [bpm, setBpm] = useState<number>(55);
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(initialLesson.id);
+  const [patternIds, setPatternIds] = useState<string[]>(initialLesson.chordIds);
+  const [strumsPerBar, setStrumsPerBar] = useState<number>(initialLesson.strumsPerBar);
+  const [bpm, setBpm] = useState<number>(initialLesson.recommendedBpm);
   const [metronomeSound, setMetronomeSound] = useState<MetronomeSound>('woodblock');
   const [guitarTone, setGuitarTone] = useState<GuitarTone>('steel');
   const [metronomeEnabled, setMetronomeEnabled] = useState<boolean>(true);
   const [strumEnabled, setStrumEnabled] = useState<boolean>(true);
   const [countInEnabled, setCountInEnabled] = useState<boolean>(true);
   const [accentBeatOne, setAccentBeatOne] = useState<boolean>(true);
-  const [showDiagrams, setShowDiagrams] = useState<boolean>(true);
+  const [showDiagrams, setShowDiagrams] = useState<boolean>(!initialLesson.hideDiagrams);
 
   const [goal, setGoal] = useState<GoalConfig>({
     mode: 'reps',
     targetSeconds: 120,
-    targetCycles: 8,
+    targetCycles: initialLesson.targetCycles,
   });
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -333,6 +363,7 @@ export function App() {
       setProgress((prev) => {
         const next = recordSessionInProgress(prev, result);
         saveProgressStore(next);
+        saveActiveLessonId(getRecommendedNextLesson(next.completedLessonIds).id);
         return next;
       });
 
@@ -764,6 +795,7 @@ export function App() {
       }));
       setShowDiagrams(!lesson.hideDiagrams);
       setActiveLessonId(lesson.id);
+      saveActiveLessonId(lesson.id);
       handleTabChange('practice');
     },
     [handleReset, handleTabChange]
